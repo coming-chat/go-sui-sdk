@@ -128,7 +128,7 @@ func (c *Client) BatchCallContext(ctx context.Context, b []BatchElem) error {
 	}
 	defer respBody.Close()
 
-	var respmsgs []jsonrpcMessage
+	var respmsgs batchResponse
 	if err := json.NewDecoder(respBody).Decode(&respmsgs); err != nil {
 		return err
 	}
@@ -145,6 +145,23 @@ func (c *Client) BatchCallContext(ctx context.Context, b []BatchElem) error {
 		elem.Error = json.Unmarshal(resp.Result, elem.Result)
 	}
 	return nil
+}
+
+type batchResponse []jsonrpcMessage
+
+func (b *batchResponse) UnmarshalJSON(data []byte) error {
+	// Servers that reject the entire batch can return one JSON-RPC error
+	// object instead of an array of individual responses.
+	if len(data) > 0 && data[0] == '{' {
+		var msg jsonrpcMessage
+		if err := json.Unmarshal(data, &msg); err != nil {
+			return err
+		}
+		if msg.Error != nil {
+			return msg.Error
+		}
+	}
+	return json.Unmarshal(data, (*[]jsonrpcMessage)(b))
 }
 
 func (c *Client) nextID() json.RawMessage {
